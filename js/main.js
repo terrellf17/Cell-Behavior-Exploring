@@ -131,7 +131,8 @@ function showTip(event, html) {
   tooltip.style("left", x + "px").style("top", y + "px");
 }
 const hideTip = () => tooltip.style("opacity", 0);
-const trackTip = t => `<b>Track ${t.track}</b> · ${t.line} ${t.seqName}<br>Duration: ${t.duration} frames (${(t.duration * 0.25).toFixed(1)} h)<br>Net displacement: ${d3.format(",.0f")(t.netDisp)} px<br>Divisions: ${t.divisions}<br>Frames ${t.start}–${t.end}`;
+const hours = f => (f * 0.25).toFixed(1) + " h";
+const trackTip = t => `<b>Cell track ${t.track}</b> · ${t.line} ${t.seqName}<br>Followed for: ${t.duration} frames (${hours(t.duration)})<br>Start-to-end distance: ${d3.format(",.0f")(t.netDisp)} px<br>Times it divided: ${t.divisions}<br>Seen in frames ${t.start}–${t.end}`;
 
 function svgFor(id) {
   const el = document.getElementById(id);
@@ -191,7 +192,7 @@ function drawHeatmap() {
   }
 
   // row and group labels
-  const fs = Math.min(11, Math.max(7, rowH * 0.8));
+  const fs = Math.min(12, Math.max(8, rowH * 0.9));
   g.append("g").selectAll("text").data(seqs).join("text")
     .attr("class", d => "row-label" + (d.id === state.seq ? " sel" : ""))
     .attr("x", -6).attr("y", d => rowY.get(d.id) + rowH / 2).attr("dy", "0.35em").attr("text-anchor", "end")
@@ -203,7 +204,7 @@ function drawHeatmap() {
 
   // x axis
   g.append("g").attr("class", "axis").attr("transform", `translate(0,${ih})`).call(d3.axisBottom(x).ticks(Math.max(4, iw / 90)).tickFormat(d3.format("d")));
-  g.append("text").attr("class", "axis-label").attr("x", iw / 2).attr("y", ih + 32).attr("text-anchor", "middle").text("Frame (one every 15 min)");
+  g.append("text").attr("class", "axis-label").attr("x", iw / 2).attr("y", ih + 32).attr("text-anchor", "middle").text("Time (frame number; 1 frame = 15 minutes)");
 
   // peak-count bars
   const bx = d3.scaleLinear().domain([0, d3.max(SEQS, s => s.peak)]).nice().range([0, m.right - 50]);
@@ -211,10 +212,10 @@ function drawHeatmap() {
   bars.selectAll("rect").data(seqs).join("rect")
     .attr("y", d => rowY.get(d.id) + rowH * 0.15).attr("height", Math.max(1, rowH * 0.7)).attr("width", d => bx(d.peak))
     .attr("fill", d => d.id === state.seq ? "#14213D" : "#2F6FD6")
-    .on("mousemove", (e, d) => showTip(e, `<b>${d.line} ${d.name}</b><br>Peak: ${d.peak} cells<br>Tracks: ${d.nTracks}<br>Frames ${d.firstFrame}–${d.lastFrame}`))
+    .on("mousemove", (e, d) => showTip(e, `<b>${d.line} ${d.name}</b><br>Highest count: ${d.peak} cells<br>Cell tracks: ${d.nTracks}<br>Frames ${d.firstFrame}–${d.lastFrame}`))
     .on("mouseleave", hideTip).on("click", (e, d) => selectSequence(d.id)).style("cursor", "pointer");
   bars.append("g").attr("class", "axis").attr("transform", `translate(0,${ih})`).call(d3.axisBottom(bx).ticks(2));
-  bars.append("text").attr("class", "axis-label").attr("x", 0).attr("y", ih + 32).text("peak cells");
+  bars.append("text").attr("class", "axis-label").attr("x", 0).attr("y", ih + 32).text("highest cell count");
 
   // interaction: click = select row, drag = frame range
   const frameAt = px => Math.round(x.invert(px));
@@ -240,7 +241,7 @@ function drawHeatmap() {
       const s = rowAt(py); if (!s) return hideTip();
       const f = frameAt(px);
       const recorded = f <= s.lastFrame;
-      showTip(event, `<b>${s.line} ${s.name}</b><br>Frame ${f}: ${recorded ? (s.counts[f] || 0) + " cells (" + Math.round(100 * (s.counts[f] || 0) / s.peak) + "% of peak)" : "not recorded"}`);
+      showTip(event, `<b>${s.line} ${s.name}</b><br>Frame ${f} (${hours(f)}): ${recorded ? (s.counts[f] || 0) + " cells (" + Math.round(100 * (s.counts[f] || 0) / s.peak) + "% of this video’s highest count)" : "not recorded — this video is shorter"}<br><i>Click to select this video</i>`);
     })
     .on("mouseleave.tip", hideTip);
 }
@@ -252,19 +253,20 @@ function drawScatter() {
   const m = { top: 10, right: 130, bottom: 40, left: 56 };
   const iw = width - m.left - m.right, ih = height - m.top - m.bottom;
   if (iw < 50 || ih < 50) return;
-  d3.select("#v2hint").text(`${d3.format(",")(data.length)} tracks${state.seq ? " in " + seqLabel(state.seq) : ""} · top-left = short but far (unusual) · drag to brush · double-click to clear`);
+  d3.select("#v2hint").text(`${d3.format(",")(data.length)} cell tracks${state.seq ? " in " + seqLabel(state.seq) : ""}. Top-left = followed briefly but went far (unusual). Drag a box to select; double-click to clear.`);
 
   const x = d3.scaleLinear().domain([0, d3.max(TRACKS, d => d.duration) || 1]).nice().range([0, iw]);
   const y = d3.scaleLinear().domain([0, d3.max(TRACKS, d => d.netDisp) || 1]).nice().range([ih, 0]);
-  const size = d3.scaleSqrt().domain([0, Math.max(1, d3.max(TRACKS, d => d.divisions))]).range([18, 160]);
+  const crowded = data.length > 600;
+  const size = d3.scaleSqrt().domain([0, Math.max(1, d3.max(TRACKS, d => d.divisions))]).range(crowded ? [10, 120] : [18, 160]);
   const g = svg.append("g").attr("transform", `translate(${m.left},${m.top})`);
 
   g.append("g").attr("class", "grid").call(d3.axisLeft(y).ticks(6).tickSize(-iw).tickFormat(""));
   g.append("g").attr("class", "grid").attr("transform", `translate(0,${ih})`).call(d3.axisBottom(x).ticks(8).tickSize(-ih).tickFormat(""));
   g.append("g").attr("class", "axis").attr("transform", `translate(0,${ih})`).call(d3.axisBottom(x).ticks(8));
   g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(6));
-  g.append("text").attr("class", "axis-label").attr("x", iw / 2).attr("y", ih + 34).attr("text-anchor", "middle").text("Track duration (frames)");
-  g.append("text").attr("class", "axis-label").attr("transform", "rotate(-90)").attr("x", -ih / 2).attr("y", -42).attr("text-anchor", "middle").text("Net displacement (px)");
+  g.append("text").attr("class", "axis-label").attr("x", iw / 2).attr("y", ih + 34).attr("text-anchor", "middle").text("How long the cell was followed (frames; 4 frames = 1 hour)");
+  g.append("text").attr("class", "axis-label").attr("transform", "rotate(-90)").attr("x", -ih / 2).attr("y", -42).attr("text-anchor", "middle").text("Distance from start to end (pixels)");
 
   const any = state.brushed.size > 0;
   // draw larger (more divisions) first so small points stay visible; brushed on top
@@ -274,7 +276,7 @@ function drawScatter() {
     .attr("transform", d => `translate(${x(d.duration)},${y(d.netDisp)})`)
     .attr("d", d => sym.type(LINE_SHAPE(d.line)).size(size(d.divisions))())
     .attr("fill", d => LINE_COLOR(d.line))
-    .attr("fill-opacity", d => any ? (state.brushed.has(d.key) ? .95 : .12) : .55)
+    .attr("fill-opacity", d => any ? (state.brushed.has(d.key) ? .95 : .12) : (crowded ? .35 : .6))
     .attr("stroke", d => state.brushed.has(d.key) ? "#14213D" : "none").attr("stroke-width", 1.5);
 
   // brush
@@ -315,7 +317,7 @@ function drawScatter() {
   // legend
   const lines = [...new Set(TRACKS.map(t => t.line))].sort((a, b) => LINE_COLOR.domain().indexOf(a) - LINE_COLOR.domain().indexOf(b));
   const lg = g.append("g").attr("class", "legend").attr("transform", `translate(${iw + 18},6)`);
-  lg.append("text").attr("y", 0).text("shape + color = cell line");
+  lg.append("text").attr("y", 0).text("Cell line (click to filter)");
   lines.forEach((l, i) => {
     const row = lg.append("g").attr("transform", `translate(6,${20 + i * 18})`).style("cursor", "pointer")
       .on("click", () => { state.line = state.line === l ? "All" : l; state.seq = null; state.brushed.clear(); update(); });
@@ -323,7 +325,7 @@ function drawScatter() {
     row.append("text").attr("x", 12).attr("dy", "0.35em").text(l);
   });
   const sy = 20 + lines.length * 18 + 14;
-  lg.append("text").attr("y", sy).text("size = divisions");
+  lg.append("text").attr("y", sy).text("Dot size = times divided");
   const maxDiv = Math.max(1, d3.max(TRACKS, d => d.divisions));
   [0, Math.ceil(maxDiv / 2), maxDiv].filter((v, i, a) => a.indexOf(v) === i).forEach((v, i) => {
     const row = lg.append("g").attr("transform", `translate(8,${sy + 20 + i * 22})`);
@@ -354,19 +356,21 @@ async function drawPaths() {
       const t = TRACKS.find(tt => tt.seq === state.seq && String(tt.track) === tid);
       (state.brushed.has(state.seq + "|" + tid) ? selected : background).push({ t, pts });
     }
-    d3.select("#v3title").text(`Track paths — ${seqLabel(state.seq)}`);
-    d3.select("#v3hint").text(`${selected.length ? selected.length + " brushed tracks over " : ""}${selected.length + background.length} tracks in the sequence${state.frames ? " and frame range" : ""} · light → dark = time · ★ division · ○ start`);
+    d3.select("#v3title").text(`Where the cells moved — ${seqLabel(state.seq)}`);
+    d3.select("#v3hint").text(selected.length
+      ? `${selected.length} selected cells in color; the other ${background.length} in this video are gray. Light → dark = early → late · ★ = divided · ○ = start`
+      : `All ${background.length} cells in this video${state.frames ? " (in the time range)" : ""} in gray. Drag a box in the middle chart to color some in, or click a gray path.`);
   } else if (brushed.length) {
     const take = brushed.slice(0, MAX_PATHS_WITHOUT_SEQUENCE);
     const files = await Promise.all([...new Set(take.map(t => t.seq))].map(async s => [s, await loadPaths(s)]));
     if (token !== pathsToken) return;
     const bySeq = new Map(files);
     selected = take.map(t => ({ t, pts: bySeq.get(t.seq)[t.track] })).filter(d => d.pts);
-    d3.select("#v3title").text("Brushed track paths");
-    d3.select("#v3hint").text(`${selected.length}${brushed.length > take.length ? " of " + brushed.length : ""} brushed tracks from several sequences (positions overlaid) · select a sequence to see its other tracks`);
+    d3.select("#v3title").text("Where the selected cells moved");
+    d3.select("#v3hint").text(`${selected.length}${brushed.length > take.length ? " of " + brushed.length : ""} selected cells from different videos, drawn on one image. Pick a video (step 1) to see the cells around them.`);
   } else {
-    d3.select("#v3title").text("Selected track paths");
-    d3.select("#v3hint").text("light → dark = time · ★ division · ○ track start · hover a path for details");
+    d3.select("#v3title").text("Where the selected cells moved");
+    d3.select("#v3hint").text("Each line is a cell’s path in the microscope image. Light → dark = early → late · ★ = the cell divided · ○ = where it started");
   }
 
   const { svg, width, height } = svgFor("paths");
@@ -376,8 +380,10 @@ async function drawPaths() {
   const g = svg.append("g").attr("transform", `translate(${m.left},${m.top})`);
 
   if (!selected.length && !background.length) {
-    g.append("text").attr("class", "empty-msg").attr("x", iw / 2).attr("y", ih / 2).attr("text-anchor", "middle")
-      .text("Click a heatmap row, or brush points in the scatterplot");
+    g.append("text").attr("class", "empty-hint").attr("x", iw / 2).attr("y", ih / 2 - 12).attr("text-anchor", "middle")
+      .text("Nothing selected yet");
+    g.append("text").attr("class", "empty-msg").attr("x", iw / 2).attr("y", ih / 2 + 14).attr("text-anchor", "middle")
+      .text("↑ Click a row in the top chart, or ← drag a box in the middle chart");
     return;
   }
 
@@ -400,7 +406,7 @@ async function drawPaths() {
   const bgG = g.append("g");
   bgG.selectAll("path").data(background).join("path")
     .attr("d", d => pathD(d.pts)).attr("fill", "none").attr("stroke", PATH_GRAY).attr("stroke-width", 1)
-    .on("mousemove", (e, d) => { d3.select(e.currentTarget).attr("stroke", "#8E8A80").attr("stroke-width", 2).raise(); if (d.t) showTip(e, trackTip(d.t) + "<br><i>click to add to selection</i>"); })
+    .on("mousemove", (e, d) => { d3.select(e.currentTarget).attr("stroke", "#8E8A80").attr("stroke-width", 2).raise(); if (d.t) showTip(e, trackTip(d.t) + "<br><i>Click to color this cell in</i>"); })
     .on("mouseleave", (e) => { d3.select(e.currentTarget).attr("stroke", PATH_GRAY).attr("stroke-width", 1); hideTip(); })
     .on("click", (e, d) => { if (d.t) { state.brushed.add(d.t.key); state.scatterSel = null; update(); } })
     .style("cursor", "pointer");
@@ -430,12 +436,12 @@ async function drawPaths() {
   // legend
   const lg = g.append("g").attr("class", "legend").attr("transform", `translate(${W * k + 16},6)`);
   lg.append("circle").attr("cx", 6).attr("cy", 0).attr("r", 5).attr("fill", "#fff").attr("stroke", "#14213D").attr("stroke-width", 2);
-  lg.append("text").attr("x", 18).attr("dy", "0.35em").text("track start");
+  lg.append("text").attr("x", 18).attr("dy", "0.35em").text("start");
   lg.append("path").attr("transform", "translate(6,22)").attr("d", d3.symbol(d3.symbolStar, 70)()).attr("fill", "#D62728");
-  lg.append("text").attr("x", 18).attr("y", 22).attr("dy", "0.35em").text("division");
+  lg.append("text").attr("x", 18).attr("y", 22).attr("dy", "0.35em").text("divided");
   if (background.length) {
     lg.append("line").attr("x1", 0).attr("x2", 12).attr("y1", 44).attr("y2", 44).attr("stroke", PATH_GRAY).attr("stroke-width", 2);
-    lg.append("text").attr("x", 18).attr("y", 44).attr("dy", "0.35em").text("other tracks");
+    lg.append("text").attr("x", 18).attr("y", 44).attr("dy", "0.35em").text("other cells");
   }
   const rampY = 72, rampW = 80;
   const defs = svg.append("defs"), gradId = "timeGrad";
@@ -444,7 +450,7 @@ async function drawPaths() {
   lg.append("rect").attr("y", rampY).attr("width", rampW).attr("height", 10).attr("fill", `url(#${gradId})`);
   lg.append("text").attr("y", rampY + 24).text(FRAME_EXTENT[0]);
   lg.append("text").attr("x", rampW).attr("y", rampY + 24).attr("text-anchor", "end").text(FRAME_EXTENT[1]);
-  lg.append("text").attr("y", rampY + 40).text("frame (time)");
+  lg.append("text").attr("y", rampY + 40).text("time (frame)");
 }
 
 // number shown next to a brushed track = its position in the scatterplot's labels

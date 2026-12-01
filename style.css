@@ -29,11 +29,28 @@ input[type=number] { width: 64px; }
 button { cursor: pointer; font-weight: 600; padding: 5px 14px; }
 button:hover, select:hover { border-color: var(--ink); }
 
+.guide {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 8px 24px; background: #EEF3FB; border-bottom: 1px solid var(--line);
+  font-size: 14px; color: var(--ink);
+}
+.guide .step b {
+  display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: #2F6FD6; color: #fff;
+  align-items: center; justify-content: center; font-size: 12px; margin-right: 6px;
+}
+.guide .arrow { color: var(--soft); }
+.guide .tip { margin-left: auto; color: var(--soft); font-size: 13px; }
+.head-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.key { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--soft); white-space: nowrap; }
+.key .ramp { width: 110px; height: 10px; border-radius: 2px; background: linear-gradient(to right, #e3eef9, #9ecae1, #4292c6, #08306b); }
+.key .swatch { width: 14px; height: 10px; border-radius: 2px; background: #CFCCC4; margin-left: 10px; }
+.empty-hint { font-size: 15px; fill: var(--ink); font-weight: 600; }
+
 main {
   flex: 1; min-height: 0;
   display: grid; gap: 12px; padding: 12px 24px 16px;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: 45fr 55fr;
+  grid-template-rows: 47fr 53fr;
   grid-template-areas: "v1 v1" "v2 v3";
 }
 #v1 { grid-area: v1; } #v2 { grid-area: v2; } #v3 { grid-area: v3; }
